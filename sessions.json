@@ -1,16 +1,6 @@
 {
-  "updated": "2026-11-29T16:29:50.081Z",
+  "updated": "2026-11-29T17:25:10.818Z",
   "sessions": [
-    {
-      "topic": "Test",
-      "hostId": "110001797714",
-      "hostEmail": "matthew.usling@highclere.ca",
-      "startTime": "Nov 29, 2026 11:00 AM EST",
-      "startTimeMillis": 1795968000000,
-      "timezone": "America/Toronto",
-      "duration": 3600000,
-      "registrationLink": "https://meet.zohocloud.ca/xtyo-dwp-gjq"
-    },
     {
       "topic": "Tets 2",
       "hostId": "110001797714",
