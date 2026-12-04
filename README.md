@@ -137,3 +137,39 @@ References: [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/
 [removing exposed credentials](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository),
 [workflow triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows),
 and [GITHUB_TOKEN behavior](https://docs.github.com/en/actions/concepts/security/github_token).
++
+## Organization-wide webinar feed
+
+`fetch-sessions.js` reads the Canadian Zoho Webinar endpoint
+(`https://webinar.zohocloud.ca/api/v2/{zsoid}/webinar.json`) with
+`listtype=upcoming` and `filterType=allWebinars`. The browser script only
+displays the public JSON; it never calls the authenticated Zoho API.
+
+Authorize the OAuth client with **`ZohoWebinar.webinar.READ`** using an account
+that can access the organization's advisors' webinars. Replace the GitHub
+Actions secret **`ZOHO_REFRESH_TOKEN`** with the newly authorized refresh token.
+If a different OAuth client was used, update `ZOHO_CLIENT_ID` and
+`ZOHO_CLIENT_SECRET` to that same client's values as well. Confirm
+`ZOHO_ZSOID` identifies the correct organization.
+
+Reauthorizing a Deluge connection such as `zmeetings` does not update GitHub
+Actions secrets. A token authorized only for `ZohoMeeting.webinar.READ` is not
+the documented token scope for this Webinar API. Authentication or permission
+errors stop the refresh and keep the previous `sessions.json`; the script
+does not fall back to a single advisor's Meeting feed.
+
+Pagination requests 50 rows at a time, advances `index` by one, and deduplicates
+overlapping rows while preserving different recurring occurrences. This avoids
+skipping rows whether the provider interprets the index as a page number or a
+record position. Completion assumes Zoho honors the requested page size; its
+documentation does not specify a maximum or a next-page increment. Offset-based
+results can require extra overlapping requests. Repeated full pages and the
+100-list-request safety cap fail without publishing a partial feed. Monitor
+Actions for these errors when expanding to larger webinar schedules.
+
+Only the existing public webinar fields are written to the feed. Organizer
+start links and OAuth credentials are excluded. The six broker pages continue
+filtering the resulting feed by their own broker email.
+
+References: [List of Webinars](https://www.zoho.com/webinar/api/webinar-api/list-of-webinars.html),
+[Zoho Webinar data centers](https://www.zoho.com/webinar/api-integration/multi-dc-page.html).

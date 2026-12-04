@@ -1,12 +1,29 @@
 const fs = require("fs");
 
 const { ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN, ZOHO_ZSOID } = process.env;
+const pageSize = 50;
+const maxWebinarRequests = 100;
+
+async function requestJson(url, options, label) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    throw new Error(`${label} could not reach Zoho; existing sessions.json was kept.`);
+  }
+  return readJson(response, label);
+}
 
 async function readJson(res, label) {
   if (!res.ok) {
-    throw new Error(`${label} failed (HTTP ${res.status}). Check your Zoho credentials and API permissions.`);
+    throw new Error(`${label} failed (HTTP ${res.status}). Check your Zoho credentials and ZohoWebinar.webinar.READ access.`);
   }
-  const text = await res.text();
+  let text;
+  try {
+    text = await res.text();
+  } catch {
+    throw new Error(`${label} response could not be read; existing sessions.json was kept.`);
+  }
   let data;
   try {
     data = JSON.parse(text);
@@ -55,16 +72,77 @@ async function getAccessToken() {
     client_id: ZOHO_CLIENT_ID,
     client_secret: ZOHO_CLIENT_SECRET,
   });
-  const res = await fetch("https://accounts.zohocloud.ca/oauth/v2/token", {
+  const data = await requestJson("https://accounts.zohocloud.ca/oauth/v2/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
-  });
-  const data = await readJson(res, "Token request");
+  }, "Token request");
   if (typeof data.access_token !== "string" || !data.access_token.trim()) {
     throw new Error("Token request did not return an access token.");
   }
   return data.access_token;
+}
+
+function publicSession(session) {
+  if (!session || typeof session !== "object" || Array.isArray(session)) {
+    throw new Error("Webinar request returned an invalid session; existing sessions.json was kept.");
+  }
+  // Publish only the existing public fields. Never include organizer start links.
+  return {
+    topic: session.topic,
+    hostId: normalizeHostId(session.presenterZuid),
+    hostEmail: typeof session.presenterEmail === "string" ? session.presenterEmail.trim().toLowerCase() || null : null,
+    startTime: session.startTime,
+    startTimeMillis: positiveNumber(session.startTimeMillis),
+    timezone: timezoneName(session.timezone),
+    duration: positiveNumber(session.duration),
+    registrationLink: session.registrationLink,
+  };
+}
+
+function sessionIdentity(session, published) {
+  const key = normalizeHostId(session.webinarKey) || normalizeHostId(session.meetingKey) || normalizeHostId(session.sysId);
+  const occurrence = normalizeHostId(session.instanceId) || normalizeHostId(session.sysId);
+  // Recurring webinars can share a key, so retain each occurrence and start time.
+  return JSON.stringify([
+    key || published.registrationLink || published.topic,
+    occurrence,
+    published.startTimeMillis || published.startTime || null,
+    published.hostId || published.hostEmail,
+  ]);
+}
+
+async function getUpcomingWebinars(token) {
+  const sessions = new Map();
+  const fullPages = new Set();
+  for (let index = 1; index <= maxWebinarRequests; index += 1) {
+    const url = new URL(`https://webinar.zohocloud.ca/api/v2/${ZOHO_ZSOID}/webinar.json`);
+    url.searchParams.set("listtype", "upcoming");
+    url.searchParams.set("filterType", "allWebinars");
+    url.searchParams.set("index", String(index));
+    url.searchParams.set("count", String(pageSize));
+    const data = await requestJson(url.href, { headers: { Authorization: `Zoho-oauthtoken ${token}` } }, "Webinar request");
+    if (!Array.isArray(data.session)) {
+      throw new Error("Webinar request did not return a session array; existing sessions.json was kept.");
+    }
+    const pageKeys = [];
+    for (const session of data.session) {
+      const published = publicSession(session);
+      const identity = sessionIdentity(session, published);
+      pageKeys.push(identity);
+      sessions.set(identity, published);
+    }
+    // An overlapping final page may legitimately contain only already-seen rows.
+    if (data.session.length < pageSize) return Array.from(sessions.values());
+    const fingerprint = JSON.stringify(pageKeys.sort());
+    if (fullPages.has(fingerprint)) {
+      throw new Error("Zoho repeated a full webinar page; existing sessions.json was kept. Check pagination support.");
+    }
+    fullPages.add(fingerprint);
+    // Zoho documents a record index without defining page/offset increments.
+    // Advance by one and deduplicate to avoid skipping rows under either scheme.
+  }
+  throw new Error(`Webinar refresh exceeded ${maxWebinarRequests} list requests; existing sessions.json was kept. Pagination is incomplete.`);
 }
 
 async function main() {
@@ -79,27 +157,7 @@ async function main() {
   }
 
   const token = await getAccessToken();
-  const url = `https://meeting.zohocloud.ca/api/v2/${ZOHO_ZSOID}/webinar.json?listtype=upcoming&index=1&count=50`;
-  const res = await fetch(url, { headers: { Authorization: `Zoho-oauthtoken ${token}` } });
-  const data = await readJson(res, "Webinar request");
-  if (!Array.isArray(data.session)) {
-    throw new Error("Webinar request did not return a session array; existing sessions.json was kept.");
-  }
-  const sessions = data.session.map((s) => {
-    if (!s || typeof s !== "object" || Array.isArray(s)) {
-      throw new Error("Webinar request returned an invalid session; existing sessions.json was kept.");
-    }
-    return {
-      topic: s.topic,
-      hostId: normalizeHostId(s.presenterZuid),
-      hostEmail: s.presenterEmail ?? null,
-      startTime: s.startTime,
-      startTimeMillis: positiveNumber(s.startTimeMillis),
-      timezone: timezoneName(s.timezone),
-      duration: positiveNumber(s.duration),
-      registrationLink: s.registrationLink,
-    };
-  });
+  const sessions = await getUpcomingWebinars(token);
   fs.writeFileSync(
     "sessions.json",
     JSON.stringify({ updated: new Date().toISOString(), sessions }, null, 2)
