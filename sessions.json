@@ -1,15 +1,4 @@
 {
-  "updated": "2026-12-15T15:41:27.970Z",
-  "sessions": [
-    {
-      "topic": "Tets 2",
-      "hostId": "110001797714",
-      "hostEmail": "matthew.usling@highclere.ca",
-      "startTime": "Dec 15, 2026 11:00 AM EST",
-      "startTimeMillis": 1797350400000,
-      "timezone": "America/Toronto",
-      "duration": 3600000,
-      "registrationLink": "https://meet.zohocloud.ca/tjxc-irp-jlv"
-    }
-  ]
+  "updated": "2026-12-15T17:07:14.373Z",
+  "sessions": []
 }
